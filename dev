@@ -1,0 +1,40 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+case ${2:-24} in
+  24) MAJOR=24 VERSION=24.0.5 HTTP_PORT=8080 MAIL_PORT=8025 ;;
+  23) MAJOR=23 VERSION=23.0.4 HTTP_PORT=8081 MAIL_PORT=8026 ;;
+  *) echo "Version attendue : 24 ou 23" >&2; exit 1 ;;
+esac
+export MAJOR VERSION HTTP_PORT MAIL_PORT
+DEV_UID=$(id -u)
+DEV_GID=$(id -g)
+# Docker Desktop traduit les droits du partage macOS. Conserver les identifiants Debian.
+if [ "$(uname -s)" = Darwin ]; then DEV_UID=33; DEV_GID=33; fi
+export DEV_UID DEV_GID
+case ${1:-help} in
+  start)
+    if [ ! -f .env ]; then
+      (umask 077; set -C
+       printf 'ADMIN_PASSWORD=%s\nDB_PASSWORD=%s\nINSTANCE_ID=%s\n' \
+        "$(openssl rand -hex 12)" "$(openssl rand -hex 24)" "$(openssl rand -hex 16)" > .env)
+    fi
+    if [ -L custom/ecommerceng ] || [ -n "$(ls -A custom/ecommerceng 2>/dev/null)" ]; then
+      echo "Répertoire réservé à WooSync : custom/ecommerceng doit être vide." >&2
+      exit 1
+    fi
+    test -d custom || mkdir custom
+    sh scripts/download.sh "$VERSION"
+    docker compose up -d --build --wait
+    curl -fsS --retry 8 --retry-connrefused --retry-delay 1 "http://127.0.0.1:$HTTP_PORT/" -o /dev/null
+    docker compose exec -T -u www-data web php < scripts/modules.php
+    sh scripts/test.sh
+    echo "Dolibarr $VERSION sur http://localhost:$HTTP_PORT (admin, mot de passe dans .env)"
+    echo "Mailpit sur http://localhost:$MAIL_PORT"
+    ;;
+  stop) docker compose stop ;;
+  status) docker compose ps ;;
+  logs) docker compose logs --tail=80 web ;;
+  test) sh scripts/test.sh ;;
+  *) echo "Usage : ./dev start|stop|status|logs|test [24|23]" ;;
+esac

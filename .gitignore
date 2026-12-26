@@ -1,0 +1,11 @@
+.env
+.env.*
+!.env.example
+.cache/
+.DS_Store
+*.log
+*.zip
+*.sql.gz
+AGENTS.md
+/vendor/
+/custom/ecommerceng
